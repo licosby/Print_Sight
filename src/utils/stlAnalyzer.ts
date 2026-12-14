@@ -91,12 +91,24 @@ export function computeTriangleOverhang(
   };
 }
 
+function isLikelyAsciiStl(buffer: ArrayBuffer): boolean {
+  const probeLen = Math.min(buffer.byteLength, 512);
+  const sample = new TextDecoder('utf-8', { fatal: false }).decode(
+    new Uint8Array(buffer, 0, probeLen)
+  );
+  return /^\s*solid\b/i.test(sample) && /\bfacet\s+normal\b/i.test(sample);
+}
+
 /**
  * Pure parser for both binary and ASCII STL ArrayBuffers into flat vertex positions (9 floats per triangle).
+ * Handles binary STL files whose 80-byte header begins with "solid", optional trailing bytes, and validates finite coordinates.
  * Runs cleanly in both browser and Node.js unit tests with zero DOM dependencies.
  */
 export function parseStlArrayBuffer(buffer: ArrayBuffer): Float32Array {
   const byteLength = buffer.byteLength;
+  if (byteLength < 15) {
+    throw new Error('Invalid or empty STL geometry payload.');
+  }
   if (byteLength < 84) {
     return parseAsciiStl(buffer);
   }
@@ -105,18 +117,32 @@ export function parseStlArrayBuffer(buffer: ArrayBuffer): Float32Array {
   const triangleCount = view.getUint32(80, true);
   const expectedBinarySize = 84 + triangleCount * 50;
 
-  if (triangleCount > 0 && expectedBinarySize === byteLength) {
+  const isValidBinarySize =
+    triangleCount > 0 &&
+    triangleCount <= 5_000_000 &&
+    (expectedBinarySize === byteLength ||
+      (byteLength > expectedBinarySize &&
+        byteLength - expectedBinarySize <= 64 &&
+        !isLikelyAsciiStl(buffer)));
+
+  if (isValidBinarySize) {
     const positions = new Float32Array(triangleCount * 9);
     let offset = 84;
     let outIdx = 0;
 
     for (let i = 0; i < triangleCount; i++) {
-      // Skip 12-byte normal (we compute exact normals from vertices)
+      // Skip 12-byte normal (exact normals are computed from triangle vertices)
       offset += 12;
       for (let v = 0; v < 3; v++) {
-        positions[outIdx++] = view.getFloat32(offset, true);
-        positions[outIdx++] = view.getFloat32(offset + 4, true);
-        positions[outIdx++] = view.getFloat32(offset + 8, true);
+        const vx = view.getFloat32(offset, true);
+        const vy = view.getFloat32(offset + 4, true);
+        const vz = view.getFloat32(offset + 8, true);
+        if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) {
+          throw new Error('STL contains non-finite vertex coordinates.');
+        }
+        positions[outIdx++] = vx;
+        positions[outIdx++] = vy;
+        positions[outIdx++] = vz;
         offset += 12;
       }
       // Skip 2-byte attribute byte count
@@ -131,11 +157,17 @@ export function parseStlArrayBuffer(buffer: ArrayBuffer): Float32Array {
 function parseAsciiStl(buffer: ArrayBuffer): Float32Array {
   const text = new TextDecoder('utf-8').decode(buffer);
   const vertexRegex =
-    /vertex\s+([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)\s+([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)\s+([+-]?\d*\.?\d+(?:[eE][+-]?\d+)?)/g;
+    /vertex\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/g;
   const coords: number[] = [];
   let match: RegExpExecArray | null;
   while ((match = vertexRegex.exec(text)) !== null) {
-    coords.push(parseFloat(match[1]), parseFloat(match[2]), parseFloat(match[3]));
+    const vx = parseFloat(match[1]);
+    const vy = parseFloat(match[2]);
+    const vz = parseFloat(match[3]);
+    if (!Number.isFinite(vx) || !Number.isFinite(vy) || !Number.isFinite(vz)) {
+      throw new Error('ASCII STL contains non-finite vertex coordinates.');
+    }
+    coords.push(vx, vy, vz);
   }
   if (coords.length < 9 || coords.length % 9 !== 0) {
     throw new Error('Invalid or empty STL geometry payload.');
@@ -188,7 +220,14 @@ export function computeMeshVolumeCm3(positions: Float32Array): number {
     const v123 = x0 * y1 * z2;
     volumeMm3 += (-v321 + v231 + v312 - v132 - v213 + v123) / 6;
   }
-  return Math.max(0.5, Number((Math.abs(volumeMm3) / 1000).toFixed(2)));
+  if (positions.length < 9) return 0;
+  return Number((Math.abs(volumeMm3) / 1000).toFixed(2));
+}
+
+export interface OrientationEvalOverrides {
+  overhangThresholdDeg?: number;
+  buildPlateMm?: { x: number; y: number; z: number };
+  layerHeightMm?: number;
 }
 
 /**
@@ -198,8 +237,16 @@ export function computeMeshVolumeCm3(positions: Float32Array): number {
 export function evaluateOrientation(
   positions: Float32Array,
   euler: OrientationEuler,
-  material: MaterialProfile = MATERIAL_PROFILES[0]
+  material: MaterialProfile = MATERIAL_PROFILES[0],
+  overrides?: OrientationEvalOverrides
 ): OrientationMetrics {
+  const effectiveThresholdDeg = overrides?.overhangThresholdDeg ?? material.overhangThresholdDeg;
+  const effectiveBuildPlate = overrides?.buildPlateMm ?? BUILD_VOLUME;
+  const effectiveLayerHeightMm = Math.max(
+    0.04,
+    overrides?.layerHeightMm ?? (material.process === 'MJF' ? 0.08 : 0.2)
+  );
+
   const rotMatrix = new THREE.Matrix4().makeRotationFromEuler(
     new THREE.Euler(euler.x, euler.y, euler.z, 'XYZ')
   );
@@ -259,7 +306,7 @@ export function evaluateOrientation(
     const v1 = { x: transformed[base + 3], y: transformed[base + 4], z: transformed[base + 5] };
     const v2 = { x: transformed[base + 6], y: transformed[base + 7], z: transformed[base + 8] };
 
-    const res = computeTriangleOverhang(v0, v1, v2, material.overhangThresholdDeg);
+    const res = computeTriangleOverhang(v0, v1, v2, effectiveThresholdDeg);
     totalAreaMm2 += res.areaMm2;
 
     if (res.isBedContact) {
@@ -288,7 +335,7 @@ export function evaluateOrientation(
   const estimatedCostUsd = Number(((totalGrams / 1000) * material.costPerKgUsd).toFixed(2));
 
   // Print time scales with Z height (layer count) + support extrusion overhead
-  const layerCount = Math.ceil(dimZ / (material.process === 'MJF' ? 0.08 : 0.2));
+  const layerCount = Math.ceil(dimZ / effectiveLayerHeightMm);
   const estimatedPrintTimeMin = Math.round(
     (material.process === 'MJF' ? layerCount * 0.16 : layerCount * 0.42) +
       estimatedSupportGrams * 1.45
@@ -303,7 +350,9 @@ export function evaluateOrientation(
   );
 
   const fitsBuildVolume =
-    dimX <= BUILD_VOLUME.x && dimY <= BUILD_VOLUME.y && dimZ <= BUILD_VOLUME.z;
+    dimX <= effectiveBuildPlate.x &&
+    dimY <= effectiveBuildPlate.y &&
+    dimZ <= effectiveBuildPlate.z;
 
   let severity: RiskSeverity = 'LOW';
   if (material.supportsRequired) {

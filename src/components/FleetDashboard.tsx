@@ -89,11 +89,18 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({
     () => partQueue.reduce((acc, item) => acc + (item.status !== 'Pending Review' ? item.savedGrams : 0), 0),
     [partQueue]
   );
-  const totalPartsAnalyzed = 124 + partQueue.length;
-  const totalSavedKg = Number((4.2 + extraOptimizedGrams / 1000).toFixed(2));
-  const totalSavedUsd = Math.round(186 + (extraOptimizedGrams / 1000) * 34);
+  const totalPartsAnalyzed = partQueue.length;
+  const optimizedOrDispatchedCount = useMemo(
+    () => partQueue.filter((item) => item.status !== 'Pending Review').length,
+    [partQueue]
+  );
+  const totalSavedGrams = Number(extraOptimizedGrams.toFixed(1));
   const onlinePrintersCount = printers.filter((p) => p.status !== 'Thermal Drift').length;
-  const driftPrintersCount = printers.filter((p) => p.status === 'Thermal Drift').length;
+  const driftPrinters = printers.filter((p) => p.status === 'Thermal Drift');
+  const maxDriftDelta = driftPrinters.reduce(
+    (max, p) => (Math.abs(p.tempDeltaC) > Math.abs(max) ? p.tempDeltaC : max),
+    0
+  );
 
   const filteredQueue = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -149,61 +156,64 @@ export const FleetDashboard: React.FC<FleetDashboardProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-[var(--ps-surface)] border border-[var(--ps-border)] rounded-md p-4">
             <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-[var(--ps-muted)]">
-              <span>Pre-Flights Run</span>
+              <span>Session Parts Analyzed</span>
               <Box className="w-4 h-4 text-[var(--ps-brand)]" />
             </div>
             <div className="text-[26px] font-mono font-bold text-[var(--ps-ink)] tabular-nums mt-2">
               {totalPartsAnalyzed}
             </div>
             <div className="text-[12px] text-[var(--ps-muted)] mt-1">
-              Parts analyzed across MJF &amp; FDM cells
+              Active queue jobs inspected client-side
             </div>
           </div>
 
           <div className="bg-[var(--ps-surface)] border border-[var(--ps-border)] rounded-md p-4">
             <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-[var(--ps-muted)]">
-              <span>Cumulative Support Saved</span>
+              <span>Est. Support Saved</span>
               <TrendingDown className="w-4 h-4 text-[var(--ps-success)]" />
             </div>
             <div
               data-testid="kpi-support-saved"
               className="text-[26px] font-mono font-bold text-[var(--ps-success)] tabular-nums mt-2"
             >
-              {totalSavedKg} kg
+              {totalSavedGrams >= 1000
+                ? `${(totalSavedGrams / 1000).toFixed(2)} kg`
+                : `${totalSavedGrams.toFixed(1)} g`}
             </div>
             <div className="text-[12px] text-[var(--ps-muted)] mt-1 font-mono tabular-nums">
-              ${totalSavedUsd} polymer waste avoided
+              Model-based estimate from applied poses
             </div>
           </div>
 
           <div className="bg-[var(--ps-surface)] border border-[var(--ps-border)] rounded-md p-4">
             <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-[var(--ps-muted)]">
-              <span>Failure Prevention Rate</span>
+              <span>Queue Readiness</span>
               <ShieldCheck className="w-4 h-4 text-[var(--ps-brand)]" />
             </div>
             <div className="text-[26px] font-mono font-bold text-[var(--ps-ink)] tabular-nums mt-2">
-              94.2%
+              {optimizedOrDispatchedCount} / {totalPartsAnalyzed}
             </div>
-            <div className="text-[12px] text-[var(--ps-success)] font-medium mt-1">
-              +6.8% vs unscreened build plates
+            <div className="text-[12px] text-[var(--ps-muted)] font-medium mt-1">
+              Parts reviewed &amp; optimized in session
             </div>
           </div>
 
           <div className="bg-[var(--ps-surface)] border border-[var(--ps-border)] rounded-md p-4">
             <div className="flex items-center justify-between text-[11px] font-mono font-semibold uppercase tracking-wider text-[var(--ps-muted)]">
-              <span>Fleet Printer Health</span>
+              <span>Fleet Cells (Demo Data)</span>
               <Cpu className="w-4 h-4 text-[var(--ps-warning)]" />
             </div>
             <div className="text-[26px] font-mono font-bold text-[var(--ps-ink)] tabular-nums mt-2">
               {onlinePrintersCount} / {printers.length}
             </div>
             <div className="text-[12px] mt-1">
-              {driftPrintersCount > 0 ? (
+              {driftPrinters.length > 0 ? (
                 <span className="text-[var(--ps-danger)] font-semibold">
-                  {driftPrintersCount} unit flagged: Thermal Drift (+8.2°C)
+                  {driftPrinters.length} unit flagged: Thermal Drift ({maxDriftDelta >= 0 ? '+' : ''}
+                  {maxDriftDelta.toFixed(1)}°C)
                 </span>
               ) : (
-                <span className="text-[var(--ps-success)] font-medium">All chambers within thermal spec</span>
+                <span className="text-[var(--ps-success)] font-medium">All demo chambers within spec</span>
               )}
             </div>
           </div>

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Box,
@@ -7,12 +7,14 @@ import {
   LayoutDashboard,
   Plus,
   Settings,
+  Sliders,
   Upload,
   X,
   FileBox,
   ShieldCheck,
 } from 'lucide-react';
 import { MaterialProfile, NavTabId, SampleModelId } from '../types/printsight';
+import { ExperienceMode } from '../utils/experienceModes';
 import { SAMPLE_MODELS } from '../utils/sampleModels';
 
 interface TopNavProps {
@@ -24,6 +26,10 @@ interface TopNavProps {
   queueWarningCount: number;
   user: User | null;
   onOpenSettings: () => void;
+  experienceMode: ExperienceMode;
+  onChangeExperienceMode: (mode: ExperienceMode) => void;
+  hasUnsavedSandbox: boolean;
+  openUploadSignal?: number;
 }
 
 const NAV_ITEMS: Array<{
@@ -33,9 +39,16 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   { id: 'preflight', label: 'Pre-Flight eXAI', shortLabel: 'Pre-Flight', icon: Box },
+  { id: 'decision_lab', label: 'Decision Lab', shortLabel: 'Decision Lab', icon: Sliders },
   { id: 'fleet', label: 'Fleet Dashboard', shortLabel: 'Fleet', icon: LayoutDashboard },
   { id: 'nesting', label: 'Chamber Nesting', shortLabel: 'Nesting', icon: Layers },
   { id: 'materials', label: 'Material Library', shortLabel: 'Materials', icon: Cpu },
+];
+
+const EXPERIENCE_MODES: Array<{ id: ExperienceMode; label: string }> = [
+  { id: 'guided', label: 'Guided' },
+  { id: 'standard', label: 'Standard' },
+  { id: 'advanced', label: 'Advanced' },
 ];
 
 export const TopNav: React.FC<TopNavProps> = ({
@@ -47,10 +60,20 @@ export const TopNav: React.FC<TopNavProps> = ({
   queueWarningCount,
   user,
   onOpenSettings,
+  experienceMode,
+  onChangeExperienceMode,
+  hasUnsavedSandbox,
+  openUploadSignal = 0,
 }) => {
   const [modalOpen, setModalOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (openUploadSignal > 0) {
+      setModalOpen(true);
+    }
+  }, [openUploadSignal]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -125,8 +148,9 @@ export const TopNav: React.FC<TopNavProps> = ({
                   key={id}
                   type="button"
                   onClick={() => onSelectTab(id)}
+                  aria-current={isActive ? 'page' : undefined}
                   data-testid={`nav-tab-${id}`}
-                  className={`relative h-full px-3 xl:px-4 flex items-center gap-2 text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+                  className={`relative h-full px-2.5 xl:px-3.5 flex items-center gap-1.5 text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
                     isActive
                       ? 'text-[var(--ps-brand)] border-[var(--ps-brand)] bg-[var(--ps-brand-soft)]'
                       : 'text-[var(--ps-muted)] border-transparent hover:text-[var(--ps-ink)] hover:bg-[var(--ps-subtle)]'
@@ -139,6 +163,12 @@ export const TopNav: React.FC<TopNavProps> = ({
                   />
                   <span className="hidden xl:inline">{label}</span>
                   <span className="xl:hidden">{shortLabel}</span>
+                  {id === 'decision_lab' && hasUnsavedSandbox && (
+                    <span
+                      title="Temporary Sandbox experiment active"
+                      className="w-2 h-2 rounded-full bg-[var(--ps-warning)] shrink-0"
+                    />
+                  )}
                   {id === 'fleet' && queueWarningCount > 0 && (
                     <span className="ml-0.5 px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[var(--ps-danger-bg)] text-[var(--ps-danger)] border border-[var(--ps-danger-border)] rounded-sm">
                       {queueWarningCount}
@@ -149,13 +179,40 @@ export const TopNav: React.FC<TopNavProps> = ({
             })}
           </nav>
 
-          {/* Right: Active Material Pill (wide screens) + New Part CTA + Settings/Employee Button */}
+          {/* Right: Experience Mode Selector + Active Material Pill + New Part CTA + Settings */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div
+              className="hidden md:inline-flex items-center rounded border border-[var(--ps-border)] bg-[var(--ps-subtle)] p-0.5"
+              role="group"
+              aria-label="Experience mode"
+              data-testid="toolbar-experience-mode"
+            >
+              {EXPERIENCE_MODES.map((m) => {
+                const selected = experienceMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChangeExperienceMode(m.id)}
+                    aria-pressed={selected}
+                    data-testid={`mode-switch-${m.id}`}
+                    className={`px-2 py-1 rounded text-[10px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      selected
+                        ? 'bg-[var(--ps-brand)] text-white'
+                        : 'text-[var(--ps-muted)] hover:text-[var(--ps-ink)]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+
             <button
               type="button"
               onClick={() => onSelectTab('materials')}
               title="Switch active material profile"
-              className="hidden md:flex lg:hidden xl:flex items-center gap-2 px-2.5 py-1.5 rounded bg-[var(--ps-subtle)] hover:bg-[var(--ps-inset)] border border-[var(--ps-border)] hover:border-[var(--ps-brand)] transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden 2xl:flex items-center gap-2 px-2.5 py-1.5 rounded bg-[var(--ps-subtle)] hover:bg-[var(--ps-inset)] border border-[var(--ps-border)] hover:border-[var(--ps-brand)] transition-colors cursor-pointer whitespace-nowrap"
             >
               <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--ps-brand)]">
                 {activeMaterial.process}
@@ -172,8 +229,8 @@ export const TopNav: React.FC<TopNavProps> = ({
               className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded bg-[var(--ps-brand)] hover:bg-[var(--ps-brand-hover)] text-white text-[12px] sm:text-[13px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
             >
               <Plus className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">New Part Inspection</span>
-              <span className="sm:hidden">New Part</span>
+              <span className="hidden sm:inline">New Part</span>
+              <span className="sm:hidden">Part</span>
             </button>
 
             <button
@@ -213,7 +270,7 @@ export const TopNav: React.FC<TopNavProps> = ({
 
         {/* Dedicated Secondary Navigation Tier for Compact / Split-Screen / Tablet / Mobile (< 1024px) */}
         <nav
-          className="lg:hidden grid grid-cols-4 border-t border-[var(--ps-divider)] bg-[var(--ps-subtle)]"
+          className="lg:hidden grid grid-cols-5 border-t border-[var(--ps-divider)] bg-[var(--ps-subtle)]"
           aria-label="Mobile Workspaces"
         >
           {NAV_ITEMS.map(({ id, shortLabel, icon: Icon }) => {
@@ -223,8 +280,9 @@ export const TopNav: React.FC<TopNavProps> = ({
                 key={id}
                 type="button"
                 onClick={() => onSelectTab(id)}
+                aria-current={isActive ? 'page' : undefined}
                 data-testid={`mobile-nav-tab-${id}`}
-                className={`py-2.5 px-1.5 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-[11px] sm:text-[12px] font-semibold transition-colors border-b-2 cursor-pointer ${
+                className={`py-2 px-1 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 text-[10px] sm:text-[12px] font-semibold transition-colors border-b-2 cursor-pointer min-w-0 ${
                   isActive
                     ? 'text-[var(--ps-brand)] border-[var(--ps-brand)] bg-[var(--ps-surface)]'
                     : 'text-[var(--ps-muted)] border-transparent hover:text-[var(--ps-ink)]'
@@ -232,18 +290,16 @@ export const TopNav: React.FC<TopNavProps> = ({
               >
                 <div className="relative flex items-center">
                   <Icon className="w-4 h-4 shrink-0" />
+                  {id === 'decision_lab' && hasUnsavedSandbox && (
+                    <span className="absolute -top-1 -right-1.5 w-2 h-2 rounded-full bg-[var(--ps-warning)]" />
+                  )}
                   {id === 'fleet' && queueWarningCount > 0 && (
                     <span className="sm:hidden absolute -top-1.5 -right-2.5 px-1 text-[9px] font-mono font-bold bg-[var(--ps-danger)] text-white rounded-full leading-tight">
                       {queueWarningCount}
                     </span>
                   )}
                 </div>
-                <span className="truncate">{shortLabel}</span>
-                {id === 'fleet' && queueWarningCount > 0 && (
-                  <span className="hidden sm:inline px-1.5 py-0.5 text-[10px] font-mono font-bold bg-[var(--ps-danger-bg)] text-[var(--ps-danger)] border border-[var(--ps-danger-border)] rounded-sm">
-                    {queueWarningCount}
-                  </span>
-                )}
+                <span className="truncate max-w-full">{shortLabel}</span>
               </button>
             );
           })}

@@ -115,3 +115,22 @@
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* WCAG 2.2 AA Visible Focus Indicators */
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ps-brand);
+  outline-offset: 2px;
+}
+
+/* Respect OS reduced-motion preferences */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+

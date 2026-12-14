@@ -104,7 +104,8 @@ test('simulateThermalStressField responds to material thermal susceptibility (PA
   const grounded = transformAndGround(positions, { x: 0, y: 0, z: 0 });
 
   const petg = getMaterialById('petg-tough');
-  const pa12gb = getMaterialById('pa12-gb-mjf');
+  const pa12gb = getMaterialById('hp-pa12-gb');
+  assert.equal(pa12gb.id, 'hp-pa12-gb', 'Material lookup must resolve actual HP PA12-GB profile');
 
   assert.ok(
     getMaterialThermalSusceptibility(pa12gb) < getMaterialThermalSusceptibility(petg),

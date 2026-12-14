@@ -2,15 +2,26 @@ import React, { useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Check,
+  Compass,
   LogIn,
   LogOut,
   Monitor,
   Moon,
+  RotateCcw,
   ShieldCheck,
+  Sliders,
   Sun,
   User as UserIcon,
   X,
 } from 'lucide-react';
+import { ExplanationLevel } from '../types/printsight';
+import {
+  EXPERIENCE_MODE_CONFIGS,
+  ExperienceMode,
+  ONBOARDING_GOALS,
+  PrimaryGoalId,
+  UxPreferencesV1,
+} from '../utils/experienceModes';
 import { ThemePreference } from '../utils/preferencesValidation';
 
 interface SettingsModalProps {
@@ -21,8 +32,13 @@ interface SettingsModalProps {
   themePreference: ThemePreference;
   effectiveTheme: 'light' | 'dark';
   savingSync: boolean;
+  uxPreferences: UxPreferencesV1;
   onChangeTheme: (mode: ThemePreference) => void;
   onUpdateDepartment: (dept: string) => void;
+  onSaveUxPreferences: (next: UxPreferencesV1) => void;
+  onResetUxPreferences: () => void;
+  onRestartOnboarding: () => void;
+  onLaunchProductTour: () => void;
   onSignInGoogle: () => Promise<void>;
   onSignOut: () => Promise<void>;
 }
@@ -61,12 +77,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   themePreference,
   effectiveTheme,
   savingSync,
+  uxPreferences,
   onChangeTheme,
   onUpdateDepartment,
+  onSaveUxPreferences,
+  onResetUxPreferences,
+  onRestartOnboarding,
+  onLaunchProductTour,
   onSignInGoogle,
   onSignOut,
 }) => {
   const [deptDraft, setDeptDraft] = useState(department);
+  const [uxDraft, setUxDraft] = useState<UxPreferencesV1>(uxPreferences);
+  const [uxSavedNotice, setUxSavedNotice] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -74,6 +97,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     setDeptDraft(department);
   }, [department]);
+
+  useEffect(() => {
+    setUxDraft(uxPreferences);
+  }, [uxPreferences, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
@@ -309,12 +345,185 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </section>
 
+          {/* Section 3: Adaptive Experience & Personalization Preferences (Phase 5A) */}
+          <section className="space-y-3 pt-2 border-t border-[var(--ps-divider)]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[12px] font-mono font-semibold uppercase tracking-wider text-[var(--ps-muted)] flex items-center gap-1.5">
+                <Sliders className="w-3.5 h-3.5 text-[var(--ps-brand)]" />
+                <span>Experience &amp; Personalization</span>
+              </h3>
+              <span className="text-[10px] font-mono text-[var(--ps-muted)]">
+                Onboarding: {uxDraft.onboardingCompleted ? 'Completed' : 'Pending'}
+              </span>
+            </div>
+
+            {/* Experience Mode */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-[var(--ps-ink)]">Experience Mode</div>
+              <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Preferred Experience Mode">
+                {(['guided', 'standard', 'advanced'] as const).map((modeId) => {
+                  const cfg = EXPERIENCE_MODE_CONFIGS[modeId];
+                  const selected = uxDraft.experienceMode === modeId;
+                  return (
+                    <button
+                      key={modeId}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() =>
+                        setUxDraft((prev) => ({
+                          ...prev,
+                          experienceMode: modeId,
+                          explanationDepth: prev.explanationDepthOverridden
+                            ? prev.explanationDepth
+                            : cfg.defaultExplanationDepth,
+                        }))
+                      }
+                      data-testid={`settings-exp-mode-${modeId}`}
+                      className={`p-2 rounded border text-left transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-[var(--ps-brand-soft)] border-[var(--ps-brand)]'
+                          : 'bg-[var(--ps-subtle)] border-[var(--ps-border)] hover:border-[var(--ps-brand)]'
+                      }`}
+                    >
+                      <div className="text-[12px] font-bold text-[var(--ps-ink)]">{cfg.label}</div>
+                      <div className="text-[10px] text-[var(--ps-muted)] mt-0.5 leading-snug">
+                        {cfg.tagline}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Primary Goal & Preferred Explanation Depth */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[12px]">
+              <div>
+                <label htmlFor="settings-primary-goal" className="block text-[11px] font-semibold text-[var(--ps-ink)] mb-1">
+                  Primary Workflow Goal
+                </label>
+                <select
+                  id="settings-primary-goal"
+                  value={uxDraft.primaryGoal}
+                  onChange={(e) =>
+                    setUxDraft((prev) => ({
+                      ...prev,
+                      primaryGoal: e.target.value as PrimaryGoalId,
+                    }))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded border border-[var(--ps-border)] bg-[var(--ps-subtle)] text-[var(--ps-ink)] text-[12px]"
+                >
+                  {ONBOARDING_GOALS.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="settings-explanation-depth" className="block text-[11px] font-semibold text-[var(--ps-ink)] mb-1">
+                  Preferred Explanation Depth
+                </label>
+                <select
+                  id="settings-explanation-depth"
+                  value={uxDraft.explanationDepth}
+                  onChange={(e) =>
+                    setUxDraft((prev) => ({
+                      ...prev,
+                      explanationDepth: e.target.value as ExplanationLevel,
+                      explanationDepthOverridden: true,
+                    }))
+                  }
+                  className="w-full px-2.5 py-1.5 rounded border border-[var(--ps-border)] bg-[var(--ps-subtle)] text-[var(--ps-ink)] text-[12px]"
+                >
+                  <option value="SIMPLE">Simple (Plain language)</option>
+                  <option value="DETAILED">Detailed (Engineering summary)</option>
+                  <option value="TECHNICAL">Technical (Formulas &amp; tolerances)</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Guided Tour Toggle */}
+            <label className="flex items-center justify-between gap-2 rounded border border-[var(--ps-border)] bg-[var(--ps-subtle)] px-3 py-2 cursor-pointer">
+              <div>
+                <div className="text-[12px] font-semibold text-[var(--ps-ink)]">
+                  Enable Guided Product Tour Prompts
+                </div>
+                <div className="text-[10px] text-[var(--ps-muted)]">
+                  Show walkthrough helpers when exploring new workspaces.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={uxDraft.guidedTourEnabled}
+                onChange={(e) =>
+                  setUxDraft((prev) => ({ ...prev, guidedTourEnabled: e.target.checked }))
+                }
+                className="w-4 h-4 accent-[var(--ps-brand)] cursor-pointer"
+              />
+            </label>
+
+            {/* Save / Reset / Restart Onboarding / Launch Tour Actions */}
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveUxPreferences(uxDraft);
+                  setUxSavedNotice(true);
+                  window.setTimeout(() => setUxSavedNotice(false), 2200);
+                }}
+                data-testid="settings-save-ux-btn"
+                className="px-3 py-1.5 rounded bg-[var(--ps-brand)] hover:bg-[var(--ps-brand-hover)] text-white text-[12px] font-semibold cursor-pointer"
+              >
+                {uxSavedNotice ? 'Preferences Saved' : 'Save Preferences'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onResetUxPreferences();
+                }}
+                data-testid="settings-reset-ux-btn"
+                className="px-3 py-1.5 rounded border border-[var(--ps-border)] bg-[var(--ps-subtle)] hover:bg-[var(--ps-inset)] text-[12px] font-semibold text-[var(--ps-ink)] flex items-center gap-1 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset to Defaults</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onRestartOnboarding();
+                }}
+                data-testid="settings-restart-onboarding-btn"
+                className="px-3 py-1.5 rounded border border-[var(--ps-brand-border)] bg-[var(--ps-brand-soft)] text-[var(--ps-brand)] text-[12px] font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <Compass className="w-3.5 h-3.5" />
+                <span>Restart Onboarding</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onLaunchProductTour();
+                }}
+                data-testid="settings-start-tour-btn"
+                className="px-3 py-1.5 rounded border border-[var(--ps-border)] bg-[var(--ps-surface)] hover:border-[var(--ps-brand)] text-[12px] font-semibold text-[var(--ps-ink)] cursor-pointer"
+              >
+                Launch 6-Step Tour
+              </button>
+            </div>
+          </section>
+
           <div className="flex items-center gap-2 text-[11px] text-[var(--ps-muted)] pt-2 border-t border-[var(--ps-divider)]">
             <ShieldCheck className="w-4 h-4 text-[var(--ps-success)] shrink-0" />
             <span>
               {user
-                ? 'Preferences automatically sync to your private employee Firestore profile.'
-                : 'Preferences are saved locally in this browser until you sign in.'}
+                ? 'Account settings sync to Firestore; non-sensitive UI experience preferences are saved locally without storing STL files.'
+                : 'Non-sensitive UI preferences are saved locally in this browser (no STL geometry or engineering files stored).'}
             </span>
           </div>
         </div>

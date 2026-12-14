@@ -13,7 +13,13 @@ import {
   AlertTriangle,
   RefreshCw,
 } from 'lucide-react';
-import { MaterialProfile, OrientationEuler } from '../types/printsight';
+import {
+  AdvisorRiskSeverity,
+  AffectedRegion3D,
+  DimensionsMm,
+  MaterialProfile,
+  OrientationEuler,
+} from '../types/printsight';
 import {
   BUILD_VOLUME,
   computeTriangleOverhang,
@@ -22,6 +28,14 @@ import { simulateThermalStressField } from '../utils/thermalStress';
 import { detectSoftwareWebGL, paceAfterDraw } from '../utils/webglHelpers';
 
 export type OrientationMode = 'original' | 'recommended' | 'custom';
+
+export interface ActiveViewportHighlight {
+  id: string;
+  title: string;
+  severity: AdvisorRiskSeverity;
+  affectedRegion: AffectedRegion3D | null;
+  regionLabel: string;
+}
 
 interface PrintViewportProps {
   positions: Float32Array;
@@ -32,10 +46,18 @@ interface PrintViewportProps {
   supportReductionPct: number;
   recommendedLabel: string;
   effectiveTheme: 'light' | 'dark';
+  buildPlateMm?: DimensionsMm;
+  overhangThresholdDeg?: number;
+  activeHighlight?: ActiveViewportHighlight | null;
+  allHighlightableRegions?: Array<{ id: string; affectedRegion: AffectedRegion3D }>;
+  isPreviewing?: boolean;
+  previewLabel?: string;
   onSelectMode: (mode: OrientationMode) => void;
   onRotateAxis: (axis: 'x' | 'y' | 'z', deltaDeg: number) => void;
   onResetOrientation: () => void;
   onDropStlFile: (file: File) => void;
+  onSelectRegionId?: (id: string) => void;
+  onClearHighlight?: () => void;
 }
 
 const DEFAULT_CAMERA_POS = new THREE.Vector3(205, -225, 118);
@@ -60,11 +82,20 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
   supportReductionPct,
   recommendedLabel,
   effectiveTheme,
+  buildPlateMm = BUILD_VOLUME,
+  overhangThresholdDeg,
+  activeHighlight = null,
+  allHighlightableRegions = [],
+  isPreviewing = false,
+  previewLabel,
   onSelectMode,
   onRotateAxis,
   onResetOrientation,
   onDropStlFile,
+  onSelectRegionId,
+  onClearHighlight,
 }) => {
+  const effectiveOverhangDeg = overhangThresholdDeg ?? activeMaterial.overhangThresholdDeg;
   const containerRef = useRef<HTMLDivElement>(null);
   const [showOverhangs, setShowOverhangs] = useState(true);
   const [showThermalHeatmap, setShowThermalHeatmap] = useState(false);
@@ -79,6 +110,10 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const partGroupRef = useRef<THREE.Group | null>(null);
+  const highlightGroupRef = useRef<THREE.Group | null>(null);
+  const clickableProxiesRef = useRef<THREE.Mesh[]>([]);
+  const onSelectRegionIdRef = useRef(onSelectRegionId);
+  onSelectRegionIdRef.current = onSelectRegionId;
   const isSoftwareGlRef = useRef<boolean>(false);
   const requestRenderRef = useRef<() => void>(() => {});
   const initialThemeRef = useRef<'light' | 'dark'>(effectiveTheme);
@@ -221,6 +256,10 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
     scene.add(partGroup);
     partGroupRef.current = partGroup;
 
+    const highlightGroup = new THREE.Group();
+    scene.add(highlightGroup);
+    highlightGroupRef.current = highlightGroup;
+
     sceneHandlesRef.current = {
       scene,
       hemi,
@@ -275,6 +314,32 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
       setContextLost(false);
       requestRender();
     };
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+    const onPointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+      const proxies = clickableProxiesRef.current;
+      const selectCb = onSelectRegionIdRef.current;
+      if (!selectCb || proxies.length === 0) return;
+      const rect = canvas.getBoundingClientRect();
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(proxies, false);
+      const hitId = hits[0]?.object?.userData?.regionId as string | undefined;
+      if (hitId) {
+        selectCb(hitId);
+      }
+    };
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('webglcontextlost', onLost);
     canvas.addEventListener('webglcontextrestored', onRestored);
 
@@ -297,6 +362,8 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
       resizeObserver.disconnect();
       controls.removeEventListener('change', requestRender);
       controls.dispose();
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointerup', onPointerUp);
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       envTarget.dispose();
@@ -603,7 +670,7 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
         const v1 = { x: transformed[base + 3], y: transformed[base + 4], z: transformed[base + 5] };
         const v2 = { x: transformed[base + 6], y: transformed[base + 7], z: transformed[base + 8] };
 
-        const evalRes = computeTriangleOverhang(v0, v1, v2, activeMaterial.overhangThresholdDeg);
+        const evalRes = computeTriangleOverhang(v0, v1, v2, effectiveOverhangDeg);
         let c = baseColor;
 
         if (showOverhangs && evalRes.isOverhang) {
@@ -696,6 +763,7 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
   }, [
     orientedGeometryData,
     activeMaterial,
+    effectiveOverhangDeg,
     showOverhangs,
     showThermalHeatmap,
     showWarpDeflection,
@@ -704,6 +772,121 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
     effectiveTheme,
   ]);
 
+  // Non-destructive 3D highlight overlay & bidirectional clickable region proxies
+  useEffect(() => {
+    const hGroup = highlightGroupRef.current;
+    const { transformed } = orientedGeometryData;
+    if (!hGroup) return;
+
+    while (hGroup.children.length > 0) {
+      const child = hGroup.children[0];
+      hGroup.remove(child);
+      child.traverse((obj) => {
+        if (obj instanceof THREE.Mesh || obj instanceof THREE.LineSegments) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+    }
+    clickableProxiesRef.current = [];
+
+    // Add invisible bounding-box click proxies for bidirectional selection
+    for (const item of allHighlightableRegions) {
+      const bb = item.affectedRegion.boundingBox;
+      const sx = Math.max(8, bb.max.x - bb.min.x + 2);
+      const sy = Math.max(8, bb.max.y - bb.min.y + 2);
+      const sz = Math.max(8, bb.max.z - bb.min.z + 2);
+      const proxyGeo = new THREE.BoxGeometry(sx, sy, sz);
+      const proxyMat = new THREE.MeshBasicMaterial({ visible: false });
+      const proxy = new THREE.Mesh(proxyGeo, proxyMat);
+      proxy.position.set(
+        (bb.min.x + bb.max.x) * 0.5,
+        (bb.min.y + bb.max.y) * 0.5,
+        (bb.min.z + bb.max.z) * 0.5
+      );
+      proxy.userData = { regionId: item.id };
+      hGroup.add(proxy);
+      clickableProxiesRef.current.push(proxy);
+    }
+
+    // Render active selected finding region overlay without mutating original mesh
+    if (activeHighlight?.affectedRegion && transformed.length > 0) {
+      const region = activeHighlight.affectedRegion;
+      const sevColorHex =
+        activeHighlight.severity === 'CRITICAL'
+          ? 0xdc2626
+          : activeHighlight.severity === 'HIGH'
+          ? 0xea580c
+          : activeHighlight.severity === 'MODERATE'
+          ? 0xd97706
+          : 0x0284c7;
+
+      const triIndices = region.triangleIndices;
+      if (triIndices.length > 0) {
+        const triCount = Math.floor(transformed.length / 9);
+        const overlayPos = new Float32Array(triIndices.length * 9);
+        let write = 0;
+        for (let i = 0; i < triIndices.length; i++) {
+          const t = triIndices[i];
+          if (t < 0 || t >= triCount) continue;
+          const b = t * 9;
+          for (let k = 0; k < 9; k++) overlayPos[write++] = transformed[b + k];
+        }
+        if (write > 0) {
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.BufferAttribute(overlayPos.subarray(0, write), 3));
+          geo.computeVertexNormals();
+          const mat = new THREE.MeshBasicMaterial({
+            color: sevColorHex,
+            transparent: true,
+            opacity: 0.72,
+            side: THREE.DoubleSide,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          });
+          hGroup.add(new THREE.Mesh(geo, mat));
+        }
+      }
+
+      const bb = region.boundingBox;
+      const boxGeo = new THREE.BoxGeometry(
+        Math.max(6, bb.max.x - bb.min.x + 3),
+        Math.max(6, bb.max.y - bb.min.y + 3),
+        Math.max(6, bb.max.z - bb.min.z + 3)
+      );
+      const edgesGeo = new THREE.EdgesGeometry(boxGeo);
+      boxGeo.dispose();
+      const boxMat = new THREE.LineBasicMaterial({
+        color: sevColorHex,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const boxLines = new THREE.LineSegments(edgesGeo, boxMat);
+      boxLines.position.set(region.center.x, region.center.y, region.center.z);
+      hGroup.add(boxLines);
+
+      // Focus camera cleanly (respects prefers-reduced-motion)
+      const camera = cameraRef.current;
+      const controls = controlsRef.current;
+      if (camera && controls) {
+        const target = new THREE.Vector3(region.center.x, region.center.y, region.center.z);
+        const dist = Math.max(95, Math.min(260, region.radiusMm * 3.4));
+        const destPos = new THREE.Vector3(
+          target.x + dist * 0.7,
+          target.y - dist * 0.8,
+          Math.max(35, target.z + dist * 0.55)
+        );
+        controls.target.copy(target);
+        camera.position.copy(destPos);
+        controls.update();
+      }
+    }
+
+    requestRenderRef.current();
+  }, [activeHighlight, allHighlightableRegions, orientedGeometryData]);
+
   const handleResetCamera = useCallback(() => {
     const camera = cameraRef.current;
     const controls = controlsRef.current;
@@ -711,8 +894,9 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
     camera.position.copy(DEFAULT_CAMERA_POS);
     controls.target.copy(DEFAULT_CAMERA_TARGET);
     controls.update();
+    onClearHighlight?.();
     requestRenderRef.current();
-  }, []);
+  }, [onClearHighlight]);
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -755,7 +939,7 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
           <div className="bg-[var(--ps-surface)]/95 border border-[var(--ps-border)] rounded-md px-2.5 sm:px-3 py-1.5 sm:py-2 flex items-center gap-2.5 shadow-xs">
             <div className="min-w-0">
               <div className="hidden sm:block text-[10px] font-mono font-semibold uppercase tracking-wider text-[var(--ps-muted)]">
-                Build Chamber · 256×256×255 mm
+                Build Chamber · {buildPlateMm.x}×{buildPlateMm.y}×{buildPlateMm.z} mm
               </div>
               <div
                 className="text-[12px] sm:text-[13px] font-mono font-bold text-[var(--ps-ink)] truncate"
@@ -768,7 +952,36 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
             <div className="hidden md:block text-[11px] font-mono font-medium text-[var(--ps-muted)] tabular-nums whitespace-nowrap">
               Pose: {degX}° / {degY}° / {degZ}°
             </div>
+            {isPreviewing && (
+              <span
+                data-testid="viewport-preview-badge"
+                className="px-2 py-0.5 rounded bg-[var(--ps-warning-bg)] border border-[var(--ps-warning)] text-[var(--ps-warning)] text-[10px] font-mono font-bold uppercase whitespace-nowrap"
+              >
+                Preview{previewLabel ? `: ${previewLabel.slice(0, 22)}` : ' (Temporary)'}
+              </span>
+            )}
           </div>
+
+          {activeHighlight && (
+            <div
+              data-testid="viewport-highlight-banner"
+              className="bg-[var(--ps-surface)]/95 border border-[var(--ps-brand)] rounded-md px-3 py-1.5 flex items-center justify-between gap-2 text-[11px] shadow-xs max-w-[360px]"
+            >
+              <span className="text-[var(--ps-ink)] truncate">
+                {activeHighlight.affectedRegion
+                  ? `Focused: ${activeHighlight.regionLabel}`
+                  : 'This recommendation applies to the overall model.'}
+              </span>
+              <button
+                type="button"
+                onClick={handleResetCamera}
+                data-testid="return-full-model-btn"
+                className="text-[11px] font-semibold text-[var(--ps-brand)] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Return to Full Model
+              </button>
+            </div>
+          )}
 
           {showThermalHeatmap && thermalSimulation ? (
             <div
@@ -779,7 +992,7 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
                 <div className="flex items-center gap-1.5">
                   <Flame className="w-3.5 h-3.5 text-[#F97316] shrink-0" />
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[var(--ps-ink)]">
-                    Thermal Stress FEA
+                    Thermal Warpage Heuristic
                   </span>
                 </div>
                 <span
@@ -875,8 +1088,8 @@ export const PrintViewport: React.FC<PrintViewportProps> = ({
                 <span className="w-2.5 h-2.5 rounded-xs bg-[#E63928]" />
                 <span>
                   {activeMaterial.supportsRequired
-                    ? `Overhang >${activeMaterial.overhangThresholdDeg}°`
-                    : `Thermal Face >${activeMaterial.overhangThresholdDeg}°`}
+                    ? `Overhang >${effectiveOverhangDeg}°`
+                    : `Thermal Face >${effectiveOverhangDeg}°`}
                 </span>
               </span>
               <span className="flex items-center gap-1.5">
