@@ -1,0 +1,8 @@
+{
+  "name": "PrintSight — Enterprise AM Pre-Flight eXAI",
+  "description": "Industrial additive manufacturing pre-flight geometry inspection, explainable overhang optimization, 3D chamber nesting, fleet telemetry, and closed-loop polymer library.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

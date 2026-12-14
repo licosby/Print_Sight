@@ -1,0 +1,69 @@
+{
+  "entities": {
+    "EmployeePreferences": {
+      "title": "EmployeePreferences",
+      "description": "Per-employee PrintSight workspace preferences including theme appearance (light, dark, system), department label, and preferred active additive material profile.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the owning employee (immutable)."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Employee display name shown in the PrintSight settings panel."
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Employee engineering group or manufacturing cell."
+        },
+        "themeMode": {
+          "type": "string",
+          "enum": ["light", "dark", "system"],
+          "description": "UI appearance preference: HP Light Mode, Dark Mode, or System Default."
+        },
+        "activeMaterialId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9\\-]+$",
+          "description": "Selected active material profile ID for Pre-Flight eXAI."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when employee preferences were first created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest preference update."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "department",
+        "themeMode",
+        "activeMaterialId",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/employeePreferences/{userId}": {
+      "schema": {
+        "$ref": "#/entities/EmployeePreferences"
+      },
+      "description": "Private employee settings document keyed strictly by the employee's Firebase Auth UID."
+    }
+  }
+}

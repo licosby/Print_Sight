@@ -1,0 +1,117 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* HP Brand Central Visual Identity Tokens */
+  --color-hp-blue: #024AD8;
+  --color-hp-blue-hover: #0038A8;
+  --color-hp-cyan: #0096D6;
+  --color-hp-canvas: #F5F7FA;
+  --color-hp-surface: #FFFFFF;
+  --color-hp-subtle: #EEF2F6;
+  --color-hp-border: #D8DDE6;
+  --color-hp-ink: #111827;
+  --color-hp-muted: #525C68;
+  --color-hp-danger: #D92D20;
+  --color-hp-success: #0F8A4B;
+  --color-hp-warning: #B45309;
+
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --ps-canvas: #F5F7FA;
+  --ps-surface: #FFFFFF;
+  --ps-subtle: #F8FAFC;
+  --ps-inset: #EEF2F6;
+  --ps-border: #D8DDE6;
+  --ps-divider: #E5E9F0;
+  --ps-ink: #111827;
+  --ps-body: #334155;
+  --ps-muted: #525C68;
+  --ps-brand: #024AD8;
+  --ps-brand-hover: #0038A8;
+  --ps-brand-soft: #EFF6FF;
+  --ps-brand-border: #BFDBFE;
+  --ps-danger: #D92D20;
+  --ps-danger-bg: #FEF2F2;
+  --ps-danger-border: #FECACA;
+  --ps-success: #0F8A4B;
+  --ps-success-bg: #ECFDF3;
+  --ps-success-border: #A7F3D0;
+  --ps-warning: #B45309;
+  --ps-warning-bg: #FFFBEB;
+  --ps-warning-border: #FDE68A;
+  --ps-bar-track: #E2E8F0;
+  --ps-scroll-track: #F5F7FA;
+  --ps-scroll-thumb: #CBD5E1;
+  --ps-scroll-thumb-hover: #94A3B8;
+}
+
+.dark {
+  color-scheme: dark;
+  --ps-canvas: #0B111A;
+  --ps-surface: #111A28;
+  --ps-subtle: #162132;
+  --ps-inset: #1E2C42;
+  --ps-border: #26354C;
+  --ps-divider: #1E2C42;
+  --ps-ink: #F1F5F9;
+  --ps-body: #CBD5E1;
+  --ps-muted: #94A3B8;
+  --ps-brand: #3B82F6;
+  --ps-brand-hover: #2563EB;
+  --ps-brand-soft: rgba(59, 130, 246, 0.14);
+  --ps-brand-border: rgba(59, 130, 246, 0.38);
+  --ps-danger: #F87171;
+  --ps-danger-bg: rgba(239, 68, 68, 0.14);
+  --ps-danger-border: rgba(239, 68, 68, 0.38);
+  --ps-success: #34D399;
+  --ps-success-bg: rgba(16, 185, 129, 0.14);
+  --ps-success-border: rgba(16, 185, 129, 0.38);
+  --ps-warning: #FBBF24;
+  --ps-warning-bg: rgba(245, 158, 11, 0.14);
+  --ps-warning-border: rgba(245, 158, 11, 0.38);
+  --ps-bar-track: #1E2C42;
+  --ps-scroll-track: #0B111A;
+  --ps-scroll-thumb: #2B3B55;
+  --ps-scroll-thumb-hover: #3E5374;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--ps-canvas);
+    color: var(--ps-ink);
+    font-family: var(--font-sans);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--ps-scroll-track);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ps-scroll-thumb);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ps-scroll-thumb-hover);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

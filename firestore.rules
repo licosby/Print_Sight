@@ -1,0 +1,111 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Validation Blueprint synchronized verbatim with firebase-blueprint.json
+    function isValidEmployeePreferences(data, userId) {
+      return data.keys().hasAll([
+          'userId',
+          'displayName',
+          'department',
+          'themeMode',
+          'activeMaterialId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'displayName',
+          'department',
+          'themeMode',
+          'activeMaterialId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && isValidId(data.userId)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.department is string
+        && data.department.size() >= 1
+        && data.department.size() <= 80
+        && data.themeMode is string
+        && data.themeMode.size() >= 4
+        && data.themeMode.size() <= 6
+        && data.themeMode in ['light', 'dark', 'system']
+        && data.activeMaterialId is string
+        && data.activeMaterialId.size() >= 2
+        && data.activeMaterialId.size() <= 64
+        && data.activeMaterialId.matches('^[a-z0-9\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /employeePreferences/{userId} {
+      // Strictly owner-only read; no collection listing allowed
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      // Verified owner creation with strict schema & server timestamp integrity
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidEmployeePreferences(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action-based update preserving immutable fields and enforcing blueprint validation first
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidEmployeePreferences(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update Theme Mode
+          incoming().diff(existing()).affectedKeys().hasOnly(['themeMode', 'updatedAt'])
+          // Action: Update Active Material Profile
+          || incoming().diff(existing()).affectedKeys().hasOnly(['activeMaterialId', 'updatedAt'])
+          // Action: Update Profile / Department & Preferences
+          || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'themeMode', 'activeMaterialId', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'department', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+  }
+}
